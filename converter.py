@@ -33,11 +33,15 @@ def remove_accents(text):
     
 
 def convert_header(header):
-    
-    converted = remove_accents(header)
+
+    converted = header.strip().strip("'\"")
+    converted = remove_accents(converted)
+
+    # Split PascalCase/camelCase into separate words (e.g. "EmailAddress" -> "Email Address")
+    converted = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', converted)
 
     converted = converted.lower()
-    
+
     if converted in FIELD_MAPPINGS:
         converted = FIELD_MAPPINGS[converted]
     

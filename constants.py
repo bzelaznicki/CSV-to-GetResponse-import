@@ -10,6 +10,7 @@ FIELD_MAPPINGS = {
     "e-mail address": "email",
     "e-mail_address": "email",
     "e_mail_address": "email",
+    "emailaddress": "email",
     "adres email": "email",  # Polish
     "Adres e-mail": "email",  # Polish
     "correo electronico": "email",  # Spanish
@@ -19,7 +20,9 @@ FIELD_MAPPINGS = {
 
     # Name fields
     "first name": "first_name",
+    "firstname": "first_name",
     "last name": "last_name",
+    "lastname": "last_name",
     "imie": "first_name",  # Polish
     "nazwisko": "last_name",  # Polish
     "vorname": "first_name",  # German
@@ -42,6 +45,7 @@ FIELD_MAPPINGS = {
 
     # Address fields
     "street": "street",
+    "streetaddress": "street",
     "street address": "street",
     "ulica": "street",  # Polish
     "strasse": "street",  # German
@@ -60,7 +64,9 @@ FIELD_MAPPINGS = {
 
     # Postal code
     "postal code": "postal_code",
+    "postalcode": "postal_code",
     "zip code": "postal_code",
+    "zipcode": "postal_code",
     "zip": "postal_code",
     "kod pocztowy": "postal_code",  # Polish
     "kod": "postal_code",  # Polish
@@ -73,6 +79,7 @@ FIELD_MAPPINGS = {
     # Phone numbers
     "phone": "phone",
     "phone number": "phone",
+    "phonenumber": "phone",
     "telefon": "phone",  # Polish
     "telephone": "phone",  # French
     "mobile": "mobile_phone",
@@ -81,6 +88,7 @@ FIELD_MAPPINGS = {
     "telefon_komorkowy": "mobile_phone",  # Polish
     "komórka": "mobile_phone",  # Polish
     "mobile phone": "mobile_phone",
+    "mobilephone": "mobile_phone",
     "cellphone": "mobile_phone",
     "handy": "mobile_phone",  # German
     "portable": "mobile_phone",  # French
@@ -96,7 +104,9 @@ FIELD_MAPPINGS = {
     "telefon stacjonarny": "home_phone",  # Polish
     "telefon sluzbowy": "work_phone",  # Polish
     "home phone": "home_phone",
+    "homephone": "home_phone",
     "work phone": "work_phone",
+    "workphone": "work_phone",
     "faks": "fax",  # Polish
     "fax": "fax",
 
@@ -126,6 +136,7 @@ FIELD_MAPPINGS = {
     "data urodzenia": "birthdate",  # Polish
     "data urodzin": "birthdate",  # Polish
     "birth date": "birthdate",
+    "birthday": "birthdate",
     "fecha de nacimiento": "birthdate",  # Spanish
     "date de naissance": "birthdate",  # French
     "geburtsdatum": "birthdate",  # German
