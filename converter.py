@@ -194,7 +194,7 @@ def write_csv(headers, rows, input_filepath):
     output_filepath = os.path.join(input_dir, output_filename)
     
     with open(output_filepath, 'w', newline='') as csvfile:
-        writer = csv.writer(csvfile)
+        writer = csv.writer(csvfile, quoting=csv.QUOTE_ALL)
         writer.writerow(headers)
         writer.writerows(rows)
     return output_filepath

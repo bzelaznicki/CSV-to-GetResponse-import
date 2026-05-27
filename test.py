@@ -1,6 +1,8 @@
 from constants import *
 from converter import *
 import unittest
+import os
+import tempfile
 
 class TestConvertHeader(unittest.TestCase):
     
@@ -254,5 +256,22 @@ class TestConvertHeader(unittest.TestCase):
         result_headers, result_rows = convert_csv(input_data)
         self.assertEqual(result_headers, expected_headers)
         self.assertEqual(result_rows, expected_rows)          
+
+    def test_write_csv_quotes_all_fields(self):
+        headers = ["email", "name", "tag:vip"]
+        rows = [["test@example.com", 'Ann "A"', "1"]]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_filepath = os.path.join(temp_dir, "contacts.csv")
+            output_filepath = write_csv(headers, rows, input_filepath)
+            with open(output_filepath, newline='') as output_file:
+                output_data = output_file.read()
+
+        expected = (
+            '"email","name","tag:vip"\r\n'
+            '"test@example.com","Ann ""A""","1"\r\n'
+        )
+        self.assertEqual(output_data, expected)
+
 if __name__ == '__main__':
     unittest.main()
