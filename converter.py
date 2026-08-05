@@ -1,6 +1,7 @@
 import unicodedata
 import re
 import csv
+import sys
 from constants import *
 from io import StringIO
 import os
@@ -122,7 +123,11 @@ def process_csv_data(csv_data):
     processed_data = []
     for row_num, row in enumerate(csv_reader, start=1):
         if len(row) != expected_columns:
-            raise ValueError(f'Row {row_num} has {len(row)} columns, expected {expected_columns}')
+            line_num = row_num + 1  # +1 to account for the header row
+            raise ValueError(
+                f'Row {row_num} (line {line_num}) has {len(row)} columns, expected {expected_columns}.\n'
+                f'Row content: {row}'
+            )
         processed_row = process_row(headers, row)
         processed_data.append(processed_row)
 
@@ -177,6 +182,7 @@ def get_output_filename(input_filename):
     return f"{base}_converted{ext}"
 
 def read_csv(input_filepath):
+    csv.field_size_limit(sys.maxsize)
     with open(input_filepath, 'r') as csvfile:
         # Read entire file as a string
         return csvfile.read()
