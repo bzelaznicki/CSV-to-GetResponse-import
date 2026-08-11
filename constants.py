@@ -1,4 +1,5 @@
 TAGS_COLUMN = "tags"
+TAG_PREFIX = "tag:"
 
 FIELD_MAPPINGS = {
     # Email fields

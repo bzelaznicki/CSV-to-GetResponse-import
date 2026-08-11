@@ -36,6 +36,14 @@ def remove_accents(text):
 def convert_header(header):
 
     converted = header.strip().strip("'\"")
+
+    # Header is already in GetResponse tag format (e.g. "tag:My Cool Tag").
+    # Keep it as a tag column instead of turning it into a custom field,
+    # and only normalize the tag portion (-> "tag:my_cool_tag").
+    if converted.lower().startswith(TAG_PREFIX):
+        tag_body = converted[len(TAG_PREFIX):]
+        return f'{TAG_PREFIX}{convert_tag(tag_body)}'
+
     converted = remove_accents(converted)
 
     # Split PascalCase/camelCase into separate words (e.g. "EmailAddress" -> "Email Address")
@@ -155,18 +163,34 @@ def convert_csv(input_data):
         # Get all headers except 'tags'
         base_headers = [h for h in headers if h != TAGS_COLUMN]
         unique_tags = get_unique_tags(row[TAGS_COLUMN] for row in processed_csv)
-        tag_headers = [f'tag:{tag}' for tag in unique_tags]
-        
+
+        # Tags that already have their own pre-formatted column (e.g. "tag:python")
+        # shouldn't get a second, generated column. Their membership from the
+        # 'tags' column is merged into the existing column instead.
+        existing_tag_headers = {h for h in base_headers if h.startswith(TAG_PREFIX)}
+        generated_tags = [
+            tag for tag in unique_tags
+            if f'{TAG_PREFIX}{tag}' not in existing_tag_headers
+        ]
+        tag_headers = [f'{TAG_PREFIX}{tag}' for tag in generated_tags]
+
         # Combine headers
         final_headers = base_headers + tag_headers
-        
+
         # Generate rows with tags
         rows = []
         for row in processed_csv:
-            new_row = [row[header] for header in base_headers]
-            row_tags = [convert_tag(tag) for tag in row[TAGS_COLUMN]]
-            
-            for tag in unique_tags:
+            row_tags = {convert_tag(tag) for tag in row[TAGS_COLUMN]}
+
+            new_row = []
+            for header in base_headers:
+                # Merge 'tags' membership into an existing tag: column.
+                if header in existing_tag_headers and header[len(TAG_PREFIX):] in row_tags:
+                    new_row.append('1')
+                else:
+                    new_row.append(row[header])
+
+            for tag in generated_tags:
                 new_row.append('1' if tag in row_tags else '0')
             rows.append(new_row)
     else:

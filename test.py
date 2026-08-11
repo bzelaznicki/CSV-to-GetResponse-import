@@ -257,6 +257,47 @@ class TestConvertHeader(unittest.TestCase):
         self.assertEqual(result_headers, expected_headers)
         self.assertEqual(result_rows, expected_rows)          
 
+    def test_preformatted_tag_header_normalized(self):
+        # A header already in "tag:" format keeps the prefix and only
+        # normalizes the tag body; it is NOT turned into a custom field.
+        self.assertEqual(convert_header("tag:my cool tag"), "tag:my_cool_tag")
+        self.assertEqual(convert_header("Tag:My Cool Tag"), "tag:my_cool_tag")
+        self.assertEqual(convert_header('"tag:VIP!!!"'), "tag:vip")
+
+    def test_convert_csv_preformatted_tags_passthrough(self):
+        # Pre-formatted tag columns are kept as-is (values pass through),
+        # not expanded from a 'tags' column.
+        input_data = """Email,tag:My Cool Tag,tag:VIP
+    email@test.com,1,0
+    other@test.com,0,1"""
+
+        expected_headers = ["email", "tag:my_cool_tag", "tag:vip"]
+        expected_rows = [
+            ["email@test.com", "1", "0"],
+            ["other@test.com", "0", "1"],
+        ]
+
+        result_headers, result_rows = convert_csv(input_data)
+        self.assertEqual(result_headers, expected_headers)
+        self.assertEqual(result_rows, expected_rows)
+
+    def test_convert_csv_tags_column_merged_into_existing(self):
+        # When a 'tags' column and an explicit tag: column collide, the
+        # membership is merged (OR) rather than producing a duplicate column.
+        input_data = """Email,tag:python,Tags
+    email@test.com,0,"Python, Coding"
+    other@test.com,0,Gaming"""
+
+        expected_headers = ["email", "tag:python", "tag:coding", "tag:gaming"]
+        expected_rows = [
+            ["email@test.com", "1", "1", "0"],
+            ["other@test.com", "0", "0", "1"],
+        ]
+
+        result_headers, result_rows = convert_csv(input_data)
+        self.assertEqual(result_headers, expected_headers)
+        self.assertEqual(result_rows, expected_rows)
+
     def test_write_csv_quotes_all_fields(self):
         headers = ["email", "name", "tag:vip"]
         rows = [["test@example.com", 'Ann "A"', "1"]]
