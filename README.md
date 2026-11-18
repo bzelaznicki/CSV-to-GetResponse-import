@@ -39,9 +39,28 @@ uv run main.py /path/to/your/file.csv
 
 This will process the CSV file and prepare it for import to GetResponse. The output will be saved in a format compatible with GetResponse's import requirements.
 
+### Repairing lost characters
+
+Some exports arrive with letters already replaced by `�` (e.g. `Ma�gorzata`), usually because the file was decoded with the wrong encoding before export. The original letters can't be decoded back, but they can be reconstructed with `--fix-encoding`:
+
+```sh
+uv run main.py --fix-encoding /path/to/your/file.csv
+```
+
+Each damaged word is fixed in one of two ways:
+
+- **dictionary**: the same word appears correctly spelled elsewhere in the file (`Ma�gorzata` → `Małgorzata`). These fixes are reliable.
+- **guess**: the word appears nowhere else, so the letter that best fits its neighbours is chosen. Some guesses will be wrong.
+
+Every repair is written to `<file>_encoding_fixes.csv` with its line number and method. Review the `guess` rows before importing. Without the flag, the converter prints a warning when it finds `�` characters.
+
+To only repair the file without converting it, run `uv run fix_encoding.py <file>`. This writes `<file>_fixed.csv` and `<file>_fixed_changes.csv`.
+
 ### Features
 
 - Validates the structure of the input CSV file.
+- Handles exports with a trailing delimiter on every row and exports that don't quote fields.
+- Optionally reconstructs characters lost as `�` (`--fix-encoding`).
 - Cleans and formats data to meet GetResponse's import specifications.
 - Outputs a new CSV file ready for upload.
 

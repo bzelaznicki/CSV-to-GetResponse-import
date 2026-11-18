@@ -314,5 +314,56 @@ class TestConvertHeader(unittest.TestCase):
         )
         self.assertEqual(output_data, expected)
 
+    def test_trailing_delimiter_on_data_rows(self):
+        csv_data = 'email;first_name;city\na@example.com;Ann;Wrocław;;\nb@example.com;Bob;;\n'
+        expected = [
+            {"email": "a@example.com", "first_name": "Ann", "city": "Wrocław"},
+            {"email": "b@example.com", "first_name": "Bob", "city": ""},
+        ]
+        self.assertEqual(process_csv_data(csv_data), expected)
+
+    def test_trailing_non_empty_extra_column_still_fails(self):
+        csv_data = 'email;first_name\na@example.com;Ann;oops\n'
+        with self.assertRaises(ValueError):
+            process_csv_data(csv_data)
+
+    def test_unquoted_export_with_stray_leading_quote(self):
+        # Fields are never quoted; a value starting with '"' must not swallow
+        # the rest of the row and the next line.
+        csv_data = (
+            'email;name;company\n'
+            'a@example.com;"Jan Kowalski;\n'
+            'b@example.com;Bob;"ACME" SPÓŁKA\n'
+        )
+        expected = [
+            {"email": "a@example.com", "name": '"Jan Kowalski', "company": ""},
+            {"email": "b@example.com", "name": "Bob", "company": '"ACME" SPÓŁKA'},
+        ]
+        self.assertEqual(process_csv_data(csv_data), expected)
+
+    def test_properly_quoted_file_still_uses_quotes(self):
+        csv_data = 'email;name\na@example.com;"Doe; John"\n'
+        expected = [{"email": "a@example.com", "name": "Doe; John"}]
+        self.assertEqual(process_csv_data(csv_data), expected)
+
+class TestFixEncoding(unittest.TestCase):
+
+    def test_repairs_from_words_elsewhere_in_file(self):
+        from fix_encoding import repair_text
+        text = 'name\nMałgorzata\nŁukasz\nMa�gorzata\n�UKASZ\n'
+        fixed, changes = repair_text(text)
+        self.assertEqual(fixed, 'name\nMałgorzata\nŁukasz\nMałgorzata\nŁUKASZ\n')
+        self.assertEqual(changes, [
+            (4, 'Ma�gorzata', 'Małgorzata', 'dictionary'),
+            (5, '�UKASZ', 'ŁUKASZ', 'dictionary'),
+        ])
+
+    def test_guesses_unknown_words(self):
+        from fix_encoding import repair_text
+        text = 'Kowalski\nKamiński\nZieliński\nNowaczy�ski\n'
+        fixed, changes = repair_text(text)
+        self.assertIn('Nowaczyński', fixed)
+        self.assertEqual(changes[0][3], 'guess')
+
 if __name__ == '__main__':
     unittest.main()

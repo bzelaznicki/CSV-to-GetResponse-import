@@ -123,23 +123,44 @@ def process_csv_data(csv_data):
     csv_data = csv_data.replace('\r\n', '\n').replace('\r', '\n')
     
     delimiter = detect_delimiter(csv_data)
-    
-    csv_reader = csv.reader(StringIO(csv_data), quotechar='"', delimiter=delimiter)
+
+    try:
+        headers, rows = parse_rows(csv_data, delimiter, csv.QUOTE_MINIMAL)
+    except ValueError as quoted_error:
+        # Some exports never quote fields, so a
+        # literal '"' at the start of a value opens a quote that swallows the
+        # following delimiters and line breaks. If reading the file literally
+        # gives a consistent column count, trust that instead.
+        try:
+            headers, rows = parse_rows(csv_data, delimiter, csv.QUOTE_NONE)
+        except ValueError:
+            raise quoted_error
+
+    return [process_row(headers, row) for row in rows]
+
+def trim_trailing_empty_columns(row, expected_columns):
+    # Many exports end each data row with a stray delimiter ("a;b;c;"), which
+    # yields extra empty columns the header row doesn't have. Drop them.
+    while len(row) > expected_columns and not row[-1].strip():
+        row = row[:-1]
+    return row
+
+def parse_rows(csv_data, delimiter, quoting):
+    csv_reader = csv.reader(StringIO(csv_data), quotechar='"', delimiter=delimiter, quoting=quoting)
     headers = get_and_convert_headers(next(csv_reader))
     expected_columns = len(headers)
 
-    processed_data = []
+    rows = []
     for row_num, row in enumerate(csv_reader, start=1):
+        row = trim_trailing_empty_columns(row, expected_columns)
         if len(row) != expected_columns:
-            line_num = row_num + 1  # +1 to account for the header row
             raise ValueError(
-                f'Row {row_num} (line {line_num}) has {len(row)} columns, expected {expected_columns}.\n'
+                f'Row {row_num} (line {csv_reader.line_num}) has {len(row)} columns, expected {expected_columns}.\n'
                 f'Row content: {row}'
             )
-        processed_row = process_row(headers, row)
-        processed_data.append(processed_row)
+        rows.append(row)
 
-    return processed_data
+    return headers, rows
 
 def get_unique_tags(row_tags):
     tags = set()
