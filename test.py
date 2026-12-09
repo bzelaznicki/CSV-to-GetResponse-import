@@ -381,6 +381,23 @@ class TestFixEncoding(unittest.TestCase):
         self.assertEqual(changes[0], (2, '£ódŸ', 'Łódź', 'cp1250'))
         self.assertEqual(len(changes), 6)
 
+    def test_undoes_mac_roman_layer(self):
+        from fix_encoding import fix_mojibake
+        # UTF-8 read as Mac Roman, both on correct text and on cp1250 mojibake.
+        correct = 'Łódź Gdańsk'.encode('utf-8').decode('mac_roman')
+        double = 'Bia³ystok £ódŸ'.encode('utf-8').decode('mac_roman')
+        text = f'email,Miasto\na@example.com,{correct}\nb@example.com,{double}\n'
+        fixed, changes = fix_mojibake(text)
+        self.assertEqual(fixed, 'email,Miasto\na@example.com,Łódź Gdańsk\n'
+                                'b@example.com,Białystok Łódź\n')
+        self.assertEqual([c[3] for c in changes],
+                         ['macroman', 'macroman', 'macroman+cp1250', 'macroman+cp1250'])
+
+    def test_mojibake_keeps_byte_order_mark(self):
+        from fix_encoding import fix_mojibake
+        text = '\ufeffEmail,Miasto\na@example.com,£ódŸ\n'
+        self.assertEqual(fix_mojibake(text)[0], '\ufeffEmail,Miasto\na@example.com,Łódź\n')
+
     def test_mojibake_leaves_correct_and_foreign_text(self):
         from fix_encoding import fix_mojibake
         text = 'Zielona Góra Żółć\nA Coruña\nGrüße\nZürich £100\n'

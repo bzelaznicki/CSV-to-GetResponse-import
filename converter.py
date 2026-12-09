@@ -228,7 +228,9 @@ def get_output_filename(input_filename):
 
 def read_csv(input_filepath):
     csv.field_size_limit(sys.maxsize)
-    with open(input_filepath, 'r') as csvfile:
+    # utf-8-sig drops a leading byte order mark, which would otherwise become
+    # part of the first header name.
+    with open(input_filepath, 'r', encoding='utf-8-sig') as csvfile:
         # Read entire file as a string
         return csvfile.read()
     
@@ -244,7 +246,7 @@ def write_csv(headers, rows, input_filepath):
     # Combine directory with new filename
     output_filepath = os.path.join(input_dir, output_filename)
     
-    with open(output_filepath, 'w', newline='') as csvfile:
+    with open(output_filepath, 'w', encoding='utf-8', newline='') as csvfile:
         writer = csv.writer(csvfile, quoting=csv.QUOTE_ALL)
         writer.writerow(headers)
         writer.writerows(rows)

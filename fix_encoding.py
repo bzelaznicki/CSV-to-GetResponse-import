@@ -5,7 +5,10 @@ Two kinds of damage are handled:
 Mojibake (letters garbled, bytes intact): the export was Windows-1250, was
 read as Windows-1252/Latin-1 and saved as UTF-8, so "ŁÓDŹ" became
 "£ÓD\x8f" and "Gdańsk" became "Gdañsk". Where two damaged bytes happened
-to form valid UTF-8 they show up as one odd character ("KÓŁKO" -> "KӣKO"). Every byte survived, so fix_mojibake() decodes it back exactly.
+to form valid UTF-8 they show up as one odd character ("KÓŁKO" -> "KӣKO").
+Files opened and re-saved on a Mac (e.g. in Excel) can carry a second layer:
+the UTF-8 bytes read as Mac Roman ("Łódź" -> "≈Å√≥d≈∫", "£" -> "¬£"). That
+layer is undone first, then the Windows-1250 one if present. Every byte survived, so fix_mojibake() decodes it back exactly.
 
 Lost letters (U+FFFD, '�'): the original byte is gone and has to be
 reconstructed, see below.
@@ -40,7 +43,7 @@ CLEAN_WORD_RE = re.compile(r'\w+')
 POLISH_LETTERS = set('ąćęłńśźżĄĆĘŁŃŚŹŻ')
 # Runs of text between whitespace and CSV punctuation; decoded independently,
 # so correctly encoded values (e.g. the header) next to damaged ones are kept.
-TOKEN_RE = re.compile(r'[^\s,;|"]+')
+TOKEN_RE = re.compile(r'[^\s,;|"\ufeff]+')
 # Garbled forms of Polish letters that don't occur in normal text in other
 # languages (unlike Ñ, ê, æ, which Spanish, French or Danish names use).
 # The file must contain at least one before anything is decoded.
@@ -136,14 +139,28 @@ def _demojibake_token(token):
     except UnicodeDecodeError:
         return token
     # Only accept the result if it produced Polish letters, each next to
-    # another letter ("£100" is a price, not "Ł100").
+    # another letter ("£100" is a price, not "Ł100"), and nothing but letters
+    # outside ASCII (rules out text that was never Windows-1250).
     if not POLISH_LETTERS & set(fixed):
+        return token
+    if any(not c.isascii() and not c.isalpha() and c != '\xa0' for c in fixed):
         return token
     for i, c in enumerate(fixed):
         if c in POLISH_LETTERS and not any(
                 0 <= j < len(fixed) and fixed[j].isalpha() for j in (i - 1, i + 1)):
             return token
     return fixed
+
+
+def _undo_mac_roman(token):
+    # UTF-8 bytes that were read as Mac Roman. Requiring the bytes to be
+    # valid UTF-8 again keeps ordinary text ("Zürich", "≈ 5") unchanged.
+    if token.isascii():
+        return token
+    try:
+        return token.encode('mac_roman').decode('utf-8')
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return token
 
 
 def _is_strong(token):
@@ -161,24 +178,36 @@ def _in_cp1252(ch):
 
 
 def fix_mojibake(text):
-    """Decode Windows-1250 text that was misread as Windows-1252/Latin-1.
+    """Undo a Mac Roman misread, then decode Windows-1250 text that was
+    misread as Windows-1252/Latin-1.
 
-    Returns (fixed_text, changes) with changes in the write_change_log format.
-    Text without an unambiguous garbled marker is returned unchanged.
+    Returns (fixed_text, changes) with changes in the write_change_log format;
+    the method says which layers were undone. The Windows-1250 step only runs
+    if the file has an unambiguous garbled marker.
     """
-    changes = []
-    fixed_lines = []
+    tokens = []  # (line_num, original, after Mac Roman step, after cp1250 step)
     for line_num, line in enumerate(text.split('\n'), start=1):
-        def replace(match):
+        for match in TOKEN_RE.finditer(line):
             token = match.group(0)
-            fixed = _demojibake_token(token)
-            if fixed != token:
-                changes.append((line_num, token, fixed, 'cp1250'))
-            return fixed
-        fixed_lines.append(TOKEN_RE.sub(replace, line))
-    if not any(_is_strong(original) for _, original, _, _ in changes):
+            mac = _undo_mac_roman(token)
+            tokens.append((line_num, token, mac, _demojibake_token(mac)))
+    use_cp1250 = any(_is_strong(mac) for _, _, mac, cp in tokens if cp != mac)
+
+    fixes = {}
+    changes = []
+    for line_num, token, mac, cp in tokens:
+        fixed = cp if use_cp1250 else mac
+        if fixed == token:
+            continue
+        method = '+'.join(name for name, applied in
+                          (('macroman', mac != token), ('cp1250', fixed != mac)) if applied)
+        changes.append((line_num, token, fixed, method))
+        fixes[token] = fixed
+    if not fixes:
         return text, []
-    return '\n'.join(fixed_lines), changes
+    fixed_text = '\n'.join(TOKEN_RE.sub(lambda m: fixes.get(m.group(0), m.group(0)), line)
+                            for line in text.split('\n'))
+    return fixed_text, changes
 
 
 def repair_text(text):
@@ -217,9 +246,10 @@ def write_change_log(changes, log_path):
 def summarize(changes, fixed_text):
     by_method = Counter(method for *_, method in changes)
     parts = []
-    if by_method['cp1250']:
-        parts.append(f'Decoded {by_method["cp1250"]} garbled words back from Windows-1250 '
-                     '(e.g. £ódŸ -> Łódź).')
+    garbled = sum(n for method, n in by_method.items() if method not in ('dictionary', 'guess'))
+    if garbled:
+        parts.append(f'Decoded {garbled} garbled words '
+                     '(e.g. £ódŸ or ≈Å√≥d≈∫ -> Łódź).')
     if by_method['dictionary'] or by_method['guess'] or REPLACEMENT in fixed_text:
         parts.append(_summarize_lost(by_method, fixed_text))
     return ' '.join(parts)

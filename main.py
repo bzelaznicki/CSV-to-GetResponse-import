@@ -32,7 +32,7 @@ def main():
         else:
             garbled = len(fix_mojibake(input_data)[1])
             if garbled:
-                print(f"Warning: {garbled} words look garbled by a wrong encoding (e.g. £ódŸ instead of Łódź). "
+                print(f"Warning: {garbled} words look garbled by a wrong encoding (e.g. £ódŸ or ≈Å√≥d≈∫ instead of Łódź). "
                       "Re-run with --fix-encoding to decode them.")
             if REPLACEMENT in input_data:
                 print(f"Warning: {input_data.count(REPLACEMENT)} characters were lost ('�') before export. "
