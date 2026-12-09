@@ -1,4 +1,14 @@
-"""Repair text where non-ASCII letters were replaced by U+FFFD ('�').
+"""Repair Polish letters damaged by a wrong encoding upstream.
+
+Two kinds of damage are handled:
+
+Mojibake (letters garbled, bytes intact): the export was Windows-1250, was
+read as Windows-1252/Latin-1 and saved as UTF-8, so "ŁÓDŹ" became
+"£ÓD\x8f" and "Gdańsk" became "Gdañsk". Where two damaged bytes happened
+to form valid UTF-8 they show up as one odd character ("KÓŁKO" -> "KӣKO"). Every byte survived, so fix_mojibake() decodes it back exactly.
+
+Lost letters (U+FFFD, '�'): the original byte is gone and has to be
+reconstructed, see below.
 
 When an export is decoded with the wrong encoding upstream (typically
 Windows-1250 read as UTF-8), each Polish letter becomes '�' and the original
@@ -24,6 +34,17 @@ REPLACEMENT = '�'
 CANDIDATES = 'ąćęłńóśźżüöäé'
 WORD_RE = re.compile(r'[\w�]*�[\w�]*')
 CLEAN_WORD_RE = re.compile(r'\w+')
+
+# Correct Polish letters other than ó/Ó (which is the same byte in both code
+# pages). A token containing one of them is already decoded properly.
+POLISH_LETTERS = set('ąćęłńśźżĄĆĘŁŃŚŹŻ')
+# Runs of text between whitespace and CSV punctuation; decoded independently,
+# so correctly encoded values (e.g. the header) next to damaged ones are kept.
+TOKEN_RE = re.compile(r'[^\s,;|"]+')
+# Garbled forms of Polish letters that don't occur in normal text in other
+# languages (unlike Ñ, ê, æ, which Spanish, French or Danish names use).
+# The file must contain at least one before anything is decoded.
+STRONG_MARKERS = set('£³¹¥¿¯ŒœŸ\x8f\x9f\x8c\x9c')
 
 # A dictionary match must be this many times more frequent than the runner-up
 # to be accepted; otherwise fall back to the character model.
@@ -98,6 +119,68 @@ def model_fix(damaged, trigrams):
     return ''.join(chars[2:-2])
 
 
+def _original_bytes(ch):
+    if ord(ch) < 0x100:
+        return bytes([ord(ch)])  # read as Latin-1
+    try:
+        return ch.encode('cp1252')  # read as Windows-1252 (Œ, œ, Ÿ, ...)
+    except UnicodeEncodeError:
+        return ch.encode('utf-8')  # two Windows-1250 bytes that formed valid UTF-8
+
+
+def _demojibake_token(token):
+    if token.isascii() or POLISH_LETTERS & set(token):
+        return token
+    try:
+        fixed = b''.join(_original_bytes(c) for c in token).decode('cp1250')
+    except UnicodeDecodeError:
+        return token
+    # Only accept the result if it produced Polish letters, each next to
+    # another letter ("£100" is a price, not "Ł100").
+    if not POLISH_LETTERS & set(fixed):
+        return token
+    for i, c in enumerate(fixed):
+        if c in POLISH_LETTERS and not any(
+                0 <= j < len(fixed) and fixed[j].isalpha() for j in (i - 1, i + 1)):
+            return token
+    return fixed
+
+
+def _is_strong(token):
+    # Evidence of mojibake: a marker, or a character outside Windows-1252
+    # (two Windows-1250 bytes that happened to form valid UTF-8, e.g. 'ӣ').
+    return any(c in STRONG_MARKERS or (ord(c) > 0xFF and not _in_cp1252(c)) for c in token)
+
+
+def _in_cp1252(ch):
+    try:
+        ch.encode('cp1252')
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def fix_mojibake(text):
+    """Decode Windows-1250 text that was misread as Windows-1252/Latin-1.
+
+    Returns (fixed_text, changes) with changes in the write_change_log format.
+    Text without an unambiguous garbled marker is returned unchanged.
+    """
+    changes = []
+    fixed_lines = []
+    for line_num, line in enumerate(text.split('\n'), start=1):
+        def replace(match):
+            token = match.group(0)
+            fixed = _demojibake_token(token)
+            if fixed != token:
+                changes.append((line_num, token, fixed, 'cp1250'))
+            return fixed
+        fixed_lines.append(TOKEN_RE.sub(replace, line))
+    if not any(_is_strong(original) for _, original, _, _ in changes):
+        return text, []
+    return '\n'.join(fixed_lines), changes
+
+
 def repair_text(text):
     vocab, by_length = build_vocab(text)
     trigrams = build_trigrams(text)
@@ -133,7 +216,17 @@ def write_change_log(changes, log_path):
 
 def summarize(changes, fixed_text):
     by_method = Counter(method for *_, method in changes)
-    summary = (f'Repaired {len(changes)} words with lost characters (�): '
+    parts = []
+    if by_method['cp1250']:
+        parts.append(f'Decoded {by_method["cp1250"]} garbled words back from Windows-1250 '
+                     '(e.g. £ódŸ -> Łódź).')
+    if by_method['dictionary'] or by_method['guess'] or REPLACEMENT in fixed_text:
+        parts.append(_summarize_lost(by_method, fixed_text))
+    return ' '.join(parts)
+
+
+def _summarize_lost(by_method, fixed_text):
+    summary = (f'Repaired {by_method["dictionary"] + by_method["guess"]} words with lost characters (�): '
                f'{by_method["dictionary"]} from dictionary, {by_method["guess"]} guessed.')
     leftover = fixed_text.count(REPLACEMENT)
     if leftover:
@@ -141,19 +234,27 @@ def summarize(changes, fixed_text):
     return summary
 
 
+def repair_all(text):
+    """Apply every repair. Returns (fixed_text, changes)."""
+    text, changes = fix_mojibake(text)
+    if REPLACEMENT in text:
+        text, lost = repair_text(text)
+        changes += lost
+    return text, changes
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Reconstruct letters lost as U+FFFD (�) in a text/CSV file')
+    parser = argparse.ArgumentParser(description='Repair Polish letters garbled or lost (�) in a text/CSV file')
     parser.add_argument('input_file')
     args = parser.parse_args()
 
     with open(args.input_file, encoding='utf-8', newline='') as f:
         text = f.read()
 
-    if REPLACEMENT not in text:
-        print('No replacement characters (�) found - nothing to fix.')
+    fixed_text, changes = repair_all(text)
+    if not changes:
+        print('No garbled or lost characters found - nothing to fix.')
         return
-
-    fixed_text, changes = repair_text(text)
 
     base, ext = os.path.splitext(args.input_file)
     output_path = f'{base}_fixed{ext}'

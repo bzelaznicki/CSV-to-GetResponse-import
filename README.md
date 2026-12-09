@@ -39,20 +39,22 @@ uv run main.py /path/to/your/file.csv
 
 This will process the CSV file and prepare it for import to GetResponse. The output will be saved in a format compatible with GetResponse's import requirements.
 
-### Repairing lost characters
+### Repairing Polish characters
 
-Some exports arrive with letters already replaced by `�` (e.g. `Ma�gorzata`), usually because the file was decoded with the wrong encoding before export. The original letters can't be decoded back, but they can be reconstructed with `--fix-encoding`:
+Exports sometimes arrive with Polish letters damaged by a wrong encoding upstream. `--fix-encoding` repairs two kinds of damage:
 
 ```sh
 uv run main.py --fix-encoding /path/to/your/file.csv
 ```
 
-Each damaged word is fixed in one of two ways:
+**Garbled letters** (`£ódŸ` instead of `Łódź`, `Gdañsk` instead of `Gdańsk`): the file was saved as Windows-1250, read as Windows-1252 and saved again as UTF-8. No bytes were lost, so these are decoded back exactly (method `cp1250`). Values that are already correct, such as the header, are left alone. To avoid touching names in other languages (`A Coruña`), nothing is decoded unless the file contains at least one unambiguous garbled character, such as `£`, `³` or `Œ` inside a word.
+
+**Lost letters** (`Ma�gorzata`): the letter was replaced by `�` and can't be decoded back, so it is reconstructed:
 
 - **dictionary**: the same word appears correctly spelled elsewhere in the file (`Ma�gorzata` → `Małgorzata`). These fixes are reliable.
 - **guess**: the word appears nowhere else, so the letter that best fits its neighbours is chosen. Some guesses will be wrong.
 
-Every repair is written to `<file>_encoding_fixes.csv` with its line number and method. Review the `guess` rows before importing. Without the flag, the converter prints a warning when it finds `�` characters.
+Every repair is written to `<file>_encoding_fixes.csv` with its line number and method. Review the `guess` rows before importing. Without the flag, the converter prints a warning when it finds either kind of damage.
 
 To only repair the file without converting it, run `uv run fix_encoding.py <file>`. This writes `<file>_fixed.csv` and `<file>_fixed_changes.csv`.
 
@@ -60,7 +62,7 @@ To only repair the file without converting it, run `uv run fix_encoding.py <file
 
 - Validates the structure of the input CSV file.
 - Handles exports with a trailing delimiter on every row and exports that don't quote fields.
-- Optionally reconstructs characters lost as `�` (`--fix-encoding`).
+- Optionally repairs garbled or lost (`�`) Polish characters (`--fix-encoding`).
 - Cleans and formats data to meet GetResponse's import specifications.
 - Outputs a new CSV file ready for upload.
 

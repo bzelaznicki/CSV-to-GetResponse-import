@@ -365,5 +365,26 @@ class TestFixEncoding(unittest.TestCase):
         self.assertIn('Nowaczyński', fixed)
         self.assertEqual(changes[0][3], 'guess')
 
+    def test_decodes_windows_1250_mojibake(self):
+        from fix_encoding import fix_mojibake
+        text = ('email,Wysłane,Województwo,Miasto\n'
+                'a@example.com,1,,"£ódŸ"\n'
+                'b@example.com,1,ŒL¥SKIE,"Gdañsk;Bia³ystok"\n'
+                'c@example.com,1,,"K\u04e3KO TEST"\n'
+                'd@example.com,1,,"Zielona\xa0Góra Wiêcbork"\n')
+        fixed, changes = fix_mojibake(text)
+        self.assertEqual(fixed, ('email,Wysłane,Województwo,Miasto\n'
+                                 'a@example.com,1,,"Łódź"\n'
+                                 'b@example.com,1,ŚLĄSKIE,"Gdańsk;Białystok"\n'
+                                 'c@example.com,1,,"KÓŁKO TEST"\n'
+                                 'd@example.com,1,,"Zielona\xa0Góra Więcbork"\n'))
+        self.assertEqual(changes[0], (2, '£ódŸ', 'Łódź', 'cp1250'))
+        self.assertEqual(len(changes), 6)
+
+    def test_mojibake_leaves_correct_and_foreign_text(self):
+        from fix_encoding import fix_mojibake
+        text = 'Zielona Góra Żółć\nA Coruña\nGrüße\nZürich £100\n'
+        self.assertEqual(fix_mojibake(text), (text, []))
+
 if __name__ == '__main__':
     unittest.main()
